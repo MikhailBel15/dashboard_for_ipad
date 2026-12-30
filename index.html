@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<title>Дашборд</title>
+<style>
+html,body{margin:0;height:100%;background:#10233f;color:#eef3f8;font-family:"Avenir Next",-apple-system,sans-serif;overflow:hidden}
+body{display:-webkit-flex;display:flex;-webkit-flex-direction:column;flex-direction:column;-webkit-justify-content:space-between;justify-content:space-between;padding:6vh 6vw;box-sizing:border-box}
+#time{font-size:27vw;font-weight:200;line-height:1;font-variant-numeric:tabular-nums}
+#date{font-size:4vw;color:#9fb4d0}
+#weather{border-top:2px solid #f2b84b;padding-top:4vh}
+#temp{font-size:11vw;font-weight:300;color:#f2b84b}
+#desc{font-size:3.5vw}
+#time{white-space:nowrap}
+#panel{display:none;position:fixed;left:0;right:0;bottom:0;background:#eef3f8;color:#10233f;padding:24px 6vw;font-size:18px}
+#panel label{display:block;margin-bottom:16px}
+#panel select,#panel input[type=range]{width:100%;font-size:18px;margin-top:6px}
+#panel button{font-size:18px;padding:10px 28px}
+</style>
+</head>
+<body>
+<div><div id="time"></div><div id="date"></div></div>
+<div id="weather"><div id="temp">…</div><div id="desc">Загружаю погоду</div></div>
+<div id="panel">
+<label>Размер<input type="range" id="size" min="12" max="36"></label>
+<label>Шрифт<select id="font">
+<option value="Avenir Next">Avenir Next</option><option value="Helvetica Neue">Helvetica</option>
+<option value="Futura">Futura</option><option value="Georgia">Georgia</option><option value="Didot">Didot</option>
+<option value="American Typewriter">Печатная машинка</option><option value="Courier">Courier</option></select></label>
+<label>Цвет часов<select id="color">
+<option value="#eef3f8">Белый</option><option value="#f2b84b">Жёлтый</option><option value="#6fe3b0">Зелёный</option><option value="#ff7a6b">Красный</option></select></label>
+<label><input type="checkbox" id="sec"> Секунды</label>
+<label><input type="checkbox" id="h12"> 12-часовой формат</label>
+<button id="done">Готово</button>
+</div>
+<script>
+var LAT = 60.17, LON = 24.94, CITY = "Хельсинки", ZONE = null, offset = 0;
+var days = ["воскресенье","понедельник","вторник","среда","четверг","пятница","суббота"];
+var months = ["января","февраля","марта","апреля","мая","июня","июля","августа","сентября","октября","ноября","декабря"];
+function $(id){ return document.getElementById(id); }
+function pad(n){ return (n < 10 ? "0" : "") + n; }
+var cfg = { size: 27, font: "Avenir Next", color: "#eef3f8", sec: false, h12: false };
+try { var saved = JSON.parse(localStorage.getItem("clock")); for (var k in saved) cfg[k] = saved[k]; } catch (e) {}
+function parts(){
+  var d = new Date(Date.now() + offset);
+  if (ZONE) try {
+    var n = d.toLocaleString("en-US", {timeZone: ZONE, hour12: false, year: "numeric", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit"}).match(/\d+/g).map(Number);
+    return {mo: n[0]-1, d: n[1], wd: new Date(Date.UTC(n[2], n[0]-1, n[1])).getUTCDay(), h: n[3] % 24, m: n[4], s: n[5]};
+  } catch (e) {}
+  return {mo: d.getMonth(), d: d.getDate(), wd: d.getDay(), h: d.getHours(), m: d.getMinutes(), s: d.getSeconds()};
+}
+function tick(){
+  var p = parts();
+  var h = cfg.h12 ? (p.h % 12 || 12) : pad(p.h);
+  $("time").textContent = h + ":" + pad(p.m) + (cfg.sec ? ":" + pad(p.s) : "");
+  $("date").textContent = days[p.wd] + ", " + p.d + " " + months[p.mo];
+}
+function apply(){
+  var t = $("time").style;
+  t.fontSize = (cfg.size * (cfg.sec ? 0.68 : 1)) + "vw";
+  var generic = /Georgia|Didot|Typewriter/.test(cfg.font) ? "serif" : cfg.font === "Courier" ? "monospace" : "sans-serif";
+  document.body.style.fontFamily = '"' + cfg.font + '", ' + generic;
+  t.color = cfg.color;
+  tick();
+  try { localStorage.setItem("clock", JSON.stringify(cfg)); } catch (e) {}
+}
+["size","font","color","sec","h12"].forEach(function(k){
+  var el = $(k), box = el.type === "checkbox";
+  if (box) el.checked = cfg[k]; else el.value = cfg[k];
+  el.oninput = el.onchange = el.onblur = function(){ cfg[k] = box ? el.checked : el.value; apply(); };
+});
+$("time").onclick = function(){ $("panel").style.display = "block"; };
+$("done").onclick = function(){ $("panel").style.display = "none"; };
+function sync(){
+  var x = new XMLHttpRequest(), start = Date.now();
+  x.open("HEAD", location.pathname + "?t=" + start);
+  x.onload = function(){
+    var server = Date.parse(x.getResponseHeader("Date"));
+    if (server) offset = server + 500 - (start + Date.now()) / 2;
+  };
+  x.send();
+}
+function locate(){
+  var x = new XMLHttpRequest();
+  x.open("GET", "https://get.geojs.io/v1/ip/geo.json");
+  x.onload = function(){
+    try {
+      var g = JSON.parse(x.responseText);
+      if (g.latitude && g.longitude) { LAT = g.latitude; LON = g.longitude; CITY = g.city || g.country; ZONE = g.timezone || null; }
+    } catch (e) {}
+    weather();
+  };
+  x.onerror = weather;
+  x.send();
+}
+function describe(c){
+  if (c === 0) return "ясно";
+  if (c <= 3) return "облачно";
+  if (c <= 48) return "туман";
+  if (c <= 67) return "дождь";
+  if (c <= 77) return "снег";
+  if (c <= 82) return "ливень";
+  if (c <= 86) return "снегопад";
+  return "гроза";
+}
+function weather(){
+  var x = new XMLHttpRequest();
+  x.open("GET", "https://api.open-meteo.com/v1/forecast?latitude=" + LAT + "&longitude=" + LON + "&current_weather=true&windspeed_unit=ms");
+  x.onload = function(){
+    if (x.status !== 200) return fail();
+    var w = JSON.parse(x.responseText).current_weather;
+    $("temp").textContent = Math.round(w.temperature) + "°";
+    $("desc").textContent = CITY + ": " + describe(w.weathercode) + ", ветер " + Math.round(w.windspeed) + " м/с";
+  };
+  x.onerror = fail;
+  x.send();
+}
+function fail(){ $("desc").textContent = "Погода не загрузилась. Проверь Wi-Fi, повторю через 15 минут."; }
+apply(); sync(); locate();
+setInterval(sync, 60 * 60 * 1000);
+setInterval(tick, 250);
+setInterval(weather, 15 * 60 * 1000);
+</script>
+</body>
+</html>
